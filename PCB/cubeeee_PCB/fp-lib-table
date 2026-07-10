@@ -1,0 +1,4 @@
+(fp_lib_table
+	(version 7)
+	(lib (name "LED_cube_footprints") (type "KiCad") (uri "${KIPRJMOD}/LED_cube_footprints.pretty") (options "") (descr ""))
+)
