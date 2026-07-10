@@ -1,8 +1,16 @@
 // Andrzej Kalinowski 2026
+// 4x4x4 LED Cube firmware
+// N-mosfet transistors for layers
+// LEDs driven directly from GPIO pins
+// Serial port for communication with the configuration web interface
+// The offline webinterface is "hosted" on mass storage USB, using FatFSUSB
 
 #include <Arduino.h>
 
 #define CUBE_SIZE 4
+
+#define TESTSEQUENCE 0
+#define CHECKPINS 0
 
 // Pin defines
 // LEDs pins
@@ -33,23 +41,32 @@ void setup() {
 }
 
 void loop() {
+
+  // Testing stuff: 
+#ifdef TESTSEQUENCE
   // Test sequence: light up each LED in the cube one by one
-  // for(int i = 6 ; i < 40; i++) {
-  //   Serial.print(i);
-  //   digitalWrite(i, HIGH);
-  //   delay(5000);
-  //   digitalWrite(i, LOW);
-  //   delay(5000);
-  //   Serial.print("Pin ");
-  // }
+  for(int i = 6 ; i < 40; i++) {
+    Serial.print(i);
+    digitalWrite(i, HIGH);
+    delay(5000);
+    digitalWrite(i, LOW);
+    delay(5000);
+    Serial.print("Pin ");
+  }
+#endif
+#ifdef CHECKPINS
   // Checking pins 
-  // for(int i = 0 ; i < CUBE_SIZE; i++) {
-  //   for(int j = 0 ; j < CUBE_SIZE; j++) {
-  //     digitalWrite(LEDs[i][j], HIGH);
-  //     delay(100);
-  //     digitalWrite(LEDs[i][j], LOW);
-  //   }
-  // }
+  for(int i = 0 ; i < CUBE_SIZE; i++) {
+    for(int j = 0 ; j < CUBE_SIZE; j++) {
+      digitalWrite(LEDs[i][j], HIGH);
+      delay(100);
+      digitalWrite(LEDs[i][j], LOW);
+    }
+  }
+#endif
+
+  // Main multiplexing loop
+#if !TESTSEQUENCE && !CHECKPINS
   for(int k = 0 ; k < CUBE_SIZE; k++) {
     digitalWrite(LAYERS[k], LOW);
     for(int i = 0 ; i < CUBE_SIZE; i++) {
@@ -61,6 +78,7 @@ void loop() {
     }
     digitalWrite(LAYERS[k], HIGH);
   }
+#endif
 }
 
 void loop1() {
