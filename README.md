@@ -4,15 +4,11 @@
 
 ## Project foundations
 
-- Designing and fabricating a 4x4x4 multiplexed LED Cube
-- Simple, well documented project
-- Eventually custom pcb
+- Designing and fabricating a 4x4x4 multiplexed LED cube
+- Simple, well-documented project
+- Eventually a custom PCB
 - Mechanical and electronics project
 - Firmware development
-
-## Repository layout
-
-<!-- Short table/list: firmware/, PCB/, Mcad/, images/ -->
 
 ## PCB
 
@@ -30,6 +26,17 @@
 
 <!-- SolidWorks parts overview, soldering jig (images/soldering_jig.png) -->
 
+This is mainly an electronics/firmware project. However, some mechanical work was done in SolidWorks.
+
+### Soldering jig
+
+I've designed a 3D-printed jig that helps with soldering each layer. The LEDs are just inserted, bent and soldered.
+![Soldering jig](./images/soldering_jig.png)
+
+### PCB tray
+
+[TODO] There will be a kind of case designed for the custom PCB, with screws and feet.
+
 ## Assembly
 
 <!-- LED preparation, layer soldering with the jig, mounting the cube to the PCB -->
@@ -38,13 +45,19 @@
 
 <!-- Pico 2 (RP2350), PlatformIO + Arduino (earlephilhower core) -->
 
+The firmware runs on a Raspberry Pi Pico 2 (RP2350) and is built with PlatformIO on the Arduino framework (`earlephilhower` core).
+
 ### Building and flashing
 
-<!-- pio run / pio run -t upload -->
+Just use PlatformIO in VS Code to compile/flash it.
 
 ### Architecture
 
 <!-- Dual-core split, frame representation, USB composite device (CDC + mass storage) -->
+
+LED multiplexing runs on the first core of the RP2350. The second core handles animations and the 'user interface'.
+The MCU enumerates as a USB composite device: a serial port for communication and a mass storage drive.
+The drive holds `cube.html` — the user interface, which opens in a browser and connects to the board via serial.
 
 ## Usage
 
@@ -52,13 +65,31 @@
 
 <!-- cube.html from the cube's own USB drive, Chrome/Edge Web Serial -->
 
+![web interface](./images/web_ui.png)
+
+The vibe-coded web interface lets you connect to the cubeeee and control it.
+It supports drawing on the layers, switching between modes, etc.
+
 ### Serial protocol
 
 <!-- Command table: ID, M, F, C, S -->
 
+```text
+Serial protocol (115200 baud, one command per line):
+  ID                -> identify
+  M <n>             -> set mode (0=live, 1=sweep, 2=rain, 3=wave)
+  M?                -> query current mode
+  F <16 hex digits> -> push a frame and switch to live mode
+                       bit z*16+y*4+x, digit h = voxels h*4..h*4+3
+  C                 -> clear (all off, live mode)
+  S                 -> status (uptime, fs/drive state)
+```
+
+Commands are terminated by a newline. Every command replies `OK` or `ERR ...`; queries reply with their value.
+
 ### Mode button
 
-<!-- Cycles built-in animations -->
+The button on the PCB cycles through the built-in animations (it skips live mode, so the cube never looks dead standalone).
 
 ## License
 
