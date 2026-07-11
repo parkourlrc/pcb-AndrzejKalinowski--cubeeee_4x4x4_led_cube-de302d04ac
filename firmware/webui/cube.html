@@ -1,0 +1,505 @@
+<!DOCTYPE html>
+<!--
+  cubeeee control page
+
+  Copy this file onto the cube's USB drive. Open it in Chrome or Edge
+  (Web Serial is not available in Firefox/Safari) and click Connect.
+
+  Serial protocol (115200, one command per line, replies OK/ERR):
+    ID                 identify -> "CUBEEEE 4x4x4 v1"
+    M <n>              set mode (0=live, 1=sweep, 2=rain, 3=wave)
+    M?                 query mode -> "M <n>"
+    F <16 hex digits>  push a frame, switches to live mode
+                       bit index z*16+y*4+x, digit h = voxels h*4..h*4+3,
+                       nibble LSB = lowest voxel index
+    C                  clear (all off, live mode)
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>cubeeee control</title>
+<style>
+  :root {
+    --bg: #0f1115;
+    --card: #191d24;
+    --card2: #21262f;
+    --text: #d7dde6;
+    --muted: #8b94a3;
+    --accent: #22d3ee;
+    --accent-dim: #0e7490;
+    --on-glow: rgba(34, 211, 238, 0.55);
+    --err: #f87171;
+    --ok: #4ade80;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: system-ui, "Segoe UI", sans-serif;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 14px 22px;
+    background: var(--card);
+    border-bottom: 1px solid #2a3039;
+  }
+  header h1 {
+    margin: 0;
+    font-size: 20px;
+    letter-spacing: 2px;
+    color: var(--accent);
+  }
+  #status { color: var(--muted); font-size: 14px; flex: 1; }
+  #status .dot {
+    display: inline-block;
+    width: 9px; height: 9px;
+    border-radius: 50%;
+    background: var(--err);
+    margin-right: 6px;
+  }
+  #status.connected .dot { background: var(--ok); }
+  button {
+    background: var(--card2);
+    color: var(--text);
+    border: 1px solid #323947;
+    border-radius: 8px;
+    padding: 8px 16px;
+    font-size: 14px;
+    cursor: pointer;
+  }
+  button:hover { border-color: var(--accent-dim); }
+  button.primary { background: var(--accent-dim); border-color: var(--accent-dim); color: #fff; }
+  button.active { background: var(--accent-dim); border-color: var(--accent); color: #fff; }
+  button:disabled { opacity: 0.45; cursor: default; }
+  main {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 340px;
+    gap: 18px;
+    padding: 18px 22px;
+    max-width: 1200px;
+    margin: 0 auto;
+  }
+  @media (max-width: 980px) { main { grid-template-columns: 1fr; } }
+  section {
+    background: var(--card);
+    border: 1px solid #2a3039;
+    border-radius: 12px;
+    padding: 16px 18px;
+  }
+  section h2 {
+    margin: 0 0 12px;
+    font-size: 13px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 1.5px;
+    color: var(--muted);
+  }
+  .hint { font-size: 12px; color: var(--muted); text-transform: none; letter-spacing: 0; font-weight: 400; }
+  #banner {
+    grid-column: 1 / -1;
+    background: #3f1d1d;
+    border-color: var(--err);
+    color: #fecaca;
+  }
+  .left { display: flex; flex-direction: column; gap: 18px; }
+  .right { display: flex; flex-direction: column; gap: 18px; }
+  .modebtns { display: flex; gap: 10px; flex-wrap: wrap; }
+  .tools { display: flex; gap: 10px; margin-bottom: 14px; }
+  .grids {
+    display: flex;
+    gap: 18px;
+    flex-wrap: wrap;
+    touch-action: none; /* we handle drag-painting ourselves */
+  }
+  .layer { text-align: center; }
+  .layer .label { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(4, 34px);
+    grid-template-rows: repeat(4, 34px);
+    gap: 5px;
+  }
+  .cell {
+    border-radius: 7px;
+    background: #262b33;
+    border: 1px solid #30363f;
+    cursor: pointer;
+  }
+  .cell.on {
+    background: var(--accent);
+    border-color: var(--accent);
+    box-shadow: 0 0 8px var(--on-glow);
+  }
+  #preview { display: block; margin: 0 auto; }
+  #log {
+    margin: 0;
+    height: 180px;
+    overflow-y: auto;
+    font-family: Consolas, monospace;
+    font-size: 12px;
+    color: var(--muted);
+    background: #12151b;
+    border-radius: 8px;
+    padding: 8px 10px;
+    white-space: pre-wrap;
+  }
+  #log .tx { color: var(--accent); }
+  #log .rx { color: var(--ok); }
+  #log .er { color: var(--err); }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>CUBEEEE</h1>
+  <div id="status"><span class="dot"></span><span id="statusText">disconnected</span></div>
+  <button id="btnConnect" class="primary">Connect</button>
+</header>
+
+<main>
+  <section id="banner" hidden>
+    This browser has no Web Serial support. Open this page in Chrome or Edge.
+  </section>
+
+  <div class="left">
+    <section>
+      <h2>Mode</h2>
+      <div class="modebtns">
+        <button data-mode="0">Live</button>
+        <button data-mode="1">Sweep</button>
+        <button data-mode="2">Rain</button>
+        <button data-mode="3">Wave</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>Frame editor <span class="hint">— click / drag to paint, sends to the cube instantly (live mode)</span></h2>
+      <div class="tools">
+        <button id="btnFill">Fill</button>
+        <button id="btnClear">Clear</button>
+        <button id="btnInvert">Invert</button>
+      </div>
+      <div id="grids" class="grids"></div>
+    </section>
+  </div>
+
+  <div class="right">
+    <section>
+      <h2>Preview</h2>
+      <canvas id="preview" width="300" height="320"></canvas>
+    </section>
+
+    <section>
+      <h2>Serial log</h2>
+      <pre id="log"></pre>
+    </section>
+  </div>
+</main>
+
+<script>
+"use strict";
+
+// ---------------------------------------------------------------------------
+// Cube state: one byte per voxel, index v = z*16 + y*4 + x (z=0 is bottom).
+// Same layout as the firmware's uint64_t frame.
+// ---------------------------------------------------------------------------
+const N = 4;
+const vox = new Uint8Array(N * N * N);
+const vIdx = (x, y, z) => z * 16 + y * 4 + x;
+
+function frameHex() {
+  let hex = "";
+  for (let h = 0; h < 16; h++) {
+    let d = 0;
+    for (let b = 0; b < 4; b++) if (vox[h * 4 + b]) d |= 1 << b;
+    hex += d.toString(16);
+  }
+  return hex;
+}
+
+// ---------------------------------------------------------------------------
+// Serial connection
+// ---------------------------------------------------------------------------
+const statusEl = document.getElementById("status");
+const statusText = document.getElementById("statusText");
+const btnConnect = document.getElementById("btnConnect");
+const logEl = document.getElementById("log");
+
+let port = null;
+let reader = null;
+let writer = null;
+const pending = []; // queued {resolve, timer} waiting for a reply line
+
+function log(text, cls) {
+  const line = document.createElement("span");
+  line.textContent = text + "\n";
+  if (cls) line.className = cls;
+  logEl.appendChild(line);
+  while (logEl.childNodes.length > 200) logEl.removeChild(logEl.firstChild);
+  logEl.scrollTop = logEl.scrollHeight;
+}
+
+function setStatus(connected, text) {
+  statusEl.classList.toggle("connected", connected);
+  statusText.textContent = text;
+  btnConnect.textContent = connected ? "Disconnect" : "Connect";
+}
+
+// Send one command line; resolves with the next reply line (or null on timeout)
+function sendCommand(line) {
+  if (!writer) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const entry = { resolve, timer: 0 };
+    entry.timer = setTimeout(() => {
+      const i = pending.indexOf(entry);
+      if (i >= 0) pending.splice(i, 1);
+      log("! timeout: " + line, "er");
+      resolve(null);
+    }, 700);
+    pending.push(entry);
+    log("> " + line, "tx");
+    writer.write(new TextEncoder().encode(line + "\n")).catch(() => {});
+  });
+}
+
+function onLine(line) {
+  log("< " + line, line.startsWith("ERR") ? "er" : "rx");
+  const entry = pending.shift();
+  if (entry) {
+    clearTimeout(entry.timer);
+    entry.resolve(line);
+  }
+}
+
+async function readLoop() {
+  const decoder = new TextDecoder();
+  let buf = "";
+  reader = port.readable.getReader();
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += decoder.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, i).trim(); // firmware sends \r\n
+        buf = buf.slice(i + 1);
+        if (line) onLine(line);
+      }
+    }
+  } catch (e) {
+    log("! read error: " + e.message, "er");
+  } finally {
+    try { reader.releaseLock(); } catch {}
+  }
+}
+
+async function connect() {
+  try {
+    // 0x2E8A = Raspberry Pi vendor id
+    port = await navigator.serial.requestPort({ filters: [{ usbVendorId: 0x2e8a }] });
+    await port.open({ baudRate: 115200 });
+  } catch (e) {
+    port = null;
+    log("! " + e.message, "er");
+    return;
+  }
+  writer = port.writable.getWriter();
+  readLoop();
+  setStatus(true, "connected");
+
+  const id = await sendCommand("ID");
+  if (id && id.startsWith("CUBEEEE")) {
+    setStatus(true, id);
+  } else {
+    setStatus(true, "connected (no ID reply - is this the cube?)");
+  }
+  const m = await sendCommand("M?");
+  const match = m && m.match(/^M\s+(\d+)/);
+  if (match) setActiveMode(parseInt(match[1], 10));
+}
+
+async function disconnect() {
+  const p = port;
+  port = null;
+  for (const e of pending.splice(0)) { clearTimeout(e.timer); e.resolve(null); }
+  try { if (reader) await reader.cancel(); } catch {}
+  try { if (writer) { writer.releaseLock(); } } catch {}
+  writer = null;
+  try { if (p) await p.close(); } catch {}
+  setStatus(false, "disconnected");
+  setActiveMode(-1);
+}
+
+btnConnect.addEventListener("click", () => (port ? disconnect() : connect()));
+
+if (!("serial" in navigator)) {
+  document.getElementById("banner").hidden = false;
+  btnConnect.disabled = true;
+} else {
+  navigator.serial.addEventListener("disconnect", (e) => {
+    if (e.target === port) {
+      log("! device unplugged", "er");
+      disconnect();
+    }
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Frame streaming: coalesce edits so only the newest frame is in flight,
+// paced by the firmware's OK acks
+// ---------------------------------------------------------------------------
+let framePending = null;
+let frameInFlight = false;
+
+function queueFrame() {
+  framePending = frameHex();
+  pumpFrames();
+}
+
+async function pumpFrames() {
+  if (frameInFlight || !writer || framePending === null) return;
+  const f = framePending;
+  framePending = null;
+  frameInFlight = true;
+  await sendCommand("F " + f);
+  frameInFlight = false;
+  setActiveMode(0); // pushing a frame switches the cube to live mode
+  pumpFrames();
+}
+
+// ---------------------------------------------------------------------------
+// Mode buttons
+// ---------------------------------------------------------------------------
+const modeButtons = [...document.querySelectorAll(".modebtns button")];
+
+function setActiveMode(n) {
+  for (const b of modeButtons) b.classList.toggle("active", parseInt(b.dataset.mode, 10) === n);
+}
+
+for (const b of modeButtons) {
+  b.addEventListener("click", async () => {
+    const n = parseInt(b.dataset.mode, 10);
+    const reply = await sendCommand("M " + n);
+    if (reply === "OK") setActiveMode(n);
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Frame editor: 4 layer grids, drag to paint
+// ---------------------------------------------------------------------------
+const gridsEl = document.getElementById("grids");
+const cells = []; // cells[v] -> element
+
+for (let z = 0; z < N; z++) {
+  const layer = document.createElement("div");
+  layer.className = "layer";
+  const label = document.createElement("div");
+  label.className = "label";
+  label.textContent = z === 0 ? "Layer 0 (bottom)" : z === N - 1 ? "Layer 3 (top)" : "Layer " + z;
+  const grid = document.createElement("div");
+  grid.className = "grid";
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      const cell = document.createElement("div");
+      cell.className = "cell";
+      cell.dataset.v = vIdx(x, y, z);
+      grid.appendChild(cell);
+      cells[vIdx(x, y, z)] = cell;
+    }
+  }
+  layer.appendChild(label);
+  layer.appendChild(grid);
+  gridsEl.appendChild(layer);
+}
+
+function setVox(v, on) {
+  if (vox[v] === (on ? 1 : 0)) return;
+  vox[v] = on ? 1 : 0;
+  cells[v].classList.toggle("on", on);
+  drawPreview();
+  queueFrame();
+}
+
+function setAll(fn) {
+  for (let v = 0; v < vox.length; v++) {
+    vox[v] = fn(vox[v]) ? 1 : 0;
+    cells[v].classList.toggle("on", !!vox[v]);
+  }
+  drawPreview();
+  queueFrame();
+}
+
+document.getElementById("btnFill").addEventListener("click", () => setAll(() => 1));
+document.getElementById("btnClear").addEventListener("click", () => setAll(() => 0));
+document.getElementById("btnInvert").addEventListener("click", () => setAll((s) => !s));
+
+let painting = false;
+let paintVal = 1;
+
+function cellAt(ev) {
+  const el = document.elementFromPoint(ev.clientX, ev.clientY);
+  return el && el.classList.contains("cell") ? parseInt(el.dataset.v, 10) : null;
+}
+
+gridsEl.addEventListener("pointerdown", (ev) => {
+  const v = cellAt(ev);
+  if (v === null) return;
+  painting = true;
+  paintVal = !vox[v];
+  setVox(v, paintVal);
+  ev.preventDefault();
+});
+gridsEl.addEventListener("pointermove", (ev) => {
+  if (!painting) return;
+  const v = cellAt(ev);
+  if (v !== null) setVox(v, paintVal);
+});
+document.addEventListener("pointerup", () => (painting = false));
+document.addEventListener("pointercancel", () => (painting = false));
+
+// ---------------------------------------------------------------------------
+// Isometric preview
+// ---------------------------------------------------------------------------
+const canvas = document.getElementById("preview");
+const ctx = canvas.getContext("2d");
+
+function drawPreview() {
+  const w = canvas.width, h = canvas.height;
+  ctx.clearRect(0, 0, w, h);
+  const ux = 26, uy = 14, uz = 32; // isometric axis steps in pixels
+  const cx = w / 2;
+  const cy = h / 2 + (N - 1) * uz / 2 - (N - 1) * uy;
+
+  // back-to-front: low z first, then far corners first within a layer
+  for (let z = 0; z < N; z++) {
+    for (let y = N - 1; y >= 0; y--) {
+      for (let x = 0; x < N; x++) {
+        const px = cx + (x - y) * ux;
+        const py = cy + (x + y) * uy - z * uz;
+        const on = vox[vIdx(x, y, z)];
+        ctx.beginPath();
+        ctx.arc(px, py, on ? 7 : 4.5, 0, Math.PI * 2);
+        if (on) {
+          ctx.shadowColor = "rgba(34,211,238,0.8)";
+          ctx.shadowBlur = 12;
+          ctx.fillStyle = "#22d3ee";
+        } else {
+          ctx.shadowBlur = 0;
+          ctx.fillStyle = "#2c323d";
+        }
+        ctx.fill();
+        ctx.shadowBlur = 0;
+      }
+    }
+  }
+}
+
+drawPreview();
+</script>
+</body>
+</html>
