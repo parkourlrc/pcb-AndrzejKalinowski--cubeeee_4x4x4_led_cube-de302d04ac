@@ -1,3 +1,11 @@
 # SolidWorks temporary/lock files
 ~$*
+
+# KiCad
 PCB/cubeeee_PCB/.history
+*.lck
+*.bak
+*.kicad_prl
+*-backups/
+_autosave-*
+fp-info-cache
