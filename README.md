@@ -25,6 +25,8 @@ The board was designed in KiCad 10.0.
 
 A standard 2-layer, 1.6 mm, 63 × 63 mm board. Gerbers are exported to [PCB/cubeeee_PCB/gerbers/](./PCB/cubeeee_PCB/gerbers/), with `gerbers.zip` ready for upload to a fab. JLCPCB was used as the fab (fits the $2 limits).
 
+![pcb order](./images/pcb_order.png)
+
 ## Mechanical
 
 <!-- SolidWorks parts overview, soldering jig (images/soldering_jig.png) -->
@@ -98,9 +100,10 @@ The button on the PCB cycles through the built-in animations (it skips live mode
 
 <!-- Pending work as checkboxes -->
 
-- [ ] PCB Tray
-- [ ] Final check of the PCB
-- [ ] Export final gerbers
+- [ ] PCB Tray (in SW)
+- [x] Final check of the PCB
+- [x] Export final gerbers
 - [ ] Fill out the docs
 - [ ] Full SW assembly
-- [ ] Finished cude images in README
+- [ ] Finished cube images in README
+- [x] Order PCB
