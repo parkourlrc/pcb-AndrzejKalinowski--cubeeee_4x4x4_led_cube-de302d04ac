@@ -14,13 +14,16 @@
 
 <!-- Overview: Pico 2 carrier board, layer MOSFET drivers, direct GPIO column drive -->
 
-### Schematic
+![PCB Render](./images/cubeeee_PCB.png)
 
-<!-- Link to schematic.pdf, key design decisions -->
+The PCB connects the Pico 2 to the hand-soldered LED cube. The LED columns are driven directly from GPIO pins (only one LED is lit at a time), while the layers are switched through N-MOSFETs. A tactile button is added as a 'user interface'. An AUX header exposing GP0/GP1 is provided for future expansion, like sensors. There is also a power-in connector (feeding VSYS), but USB power should be sufficient.
+The board was designed in KiCad 10.0.
+
+[PCB Schematic](./PCB/cubeeee_PCB/cubeeee_PCB.pdf)
 
 ### Fabrication
 
-<!-- Gerber location, board specs (2-layer, dimensions), ordering notes -->
+A standard 2-layer, 1.6 mm, 63 × 63 mm board. Gerbers are exported to [PCB/cubeeee_PCB/gerbers/](./PCB/cubeeee_PCB/gerbers/), with `gerbers.zip` ready for upload to a fab. JLCPCB was used as the fab (fits the $2 limits).
 
 ## Mechanical
 
@@ -91,6 +94,13 @@ Commands are terminated by a newline. Every command replies `OK` or `ERR ...`; q
 
 The button on the PCB cycles through the built-in animations (it skips live mode, so the cube never looks dead standalone).
 
-## License
+## Project TODO
 
-<!-- Pick a license -->
+<!-- Pending work as checkboxes -->
+
+- [ ] PCB Tray
+- [ ] Final check of the PCB
+- [ ] Export final gerbers
+- [ ] Fill out the docs
+- [ ] Full SW assembly
+- [ ] Finished cude images in README
