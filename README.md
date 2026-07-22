@@ -100,7 +100,7 @@ The button on the PCB cycles through the built-in animations (it skips live mode
 
 <!-- Pending work as checkboxes -->
 
-- [ ] PCB Tray (in SW)
+- [x] PCB Tray (in SW)
 - [x] Final check of the PCB
 - [x] Export final gerbers
 - [ ] Fill out the docs
