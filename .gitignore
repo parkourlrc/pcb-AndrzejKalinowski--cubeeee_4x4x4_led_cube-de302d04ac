@@ -12,4 +12,4 @@ fp-info-cache
 
 #vs code
 .vscode/
-./firmware/.vscode/
+firmware/.vscode/
