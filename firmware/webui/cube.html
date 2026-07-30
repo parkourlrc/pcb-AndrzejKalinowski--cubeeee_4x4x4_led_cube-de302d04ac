@@ -7,7 +7,9 @@
 
   Serial protocol (115200, one command per line, replies OK/ERR):
     ID                 identify -> "CUBEEEE 4x4x4 v1"
-    M <n>              set mode (0=live, 1=sweep, 2=rain, 3=wave)
+    M <n>              set mode (0=live, 1=sweep, 2=rain, 3=wave, 4=solid,
+                       5=spin, 6=ripple, 7=twinkle, 8=bounce)
+    B <n>              brightness 1-16, saved to flash; B? queries it
     M?                 query mode -> "M <n>"
     F <16 hex digits>  push a frame, switches to live mode
                        bit index z*16+y*4+x, digit h = voxels h*4..h*4+3,
@@ -26,10 +28,12 @@
     --card2: #21262f;
     --text: #d7dde6;
     --muted: #8b94a3;
-    --accent: #22d3ee;
-    --accent-dim: #0e7490;
-    --on-glow: rgba(34, 211, 238, 0.55);
-    --err: #f87171;
+    --accent: #ef4444;      /* matches the cube's red LEDs */
+    --accent-dim: #991b1b;
+    --on-glow: rgba(239, 68, 68, 0.55);
+    /* Errors are amber, not red: red is the accent here, so a red error would
+       read as "lit" rather than "wrong" */
+    --err: #fbbf24;
     --ok: #4ade80;
   }
   * { box-sizing: border-box; }
@@ -101,13 +105,21 @@
   .hint { font-size: 12px; color: var(--muted); text-transform: none; letter-spacing: 0; font-weight: 400; }
   #banner {
     grid-column: 1 / -1;
-    background: #3f1d1d;
+    background: #3a2c10;
     border-color: var(--err);
-    color: #fecaca;
+    color: #fde68a;
   }
   .left { display: flex; flex-direction: column; gap: 18px; }
   .right { display: flex; flex-direction: column; gap: 18px; }
   .modebtns { display: flex; gap: 10px; flex-wrap: wrap; }
+  .brightrow { display: flex; align-items: center; gap: 12px; }
+  .brightrow input[type="range"] { flex: 1; accent-color: var(--accent); cursor: pointer; }
+  .brightrow .value {
+    min-width: 2.5em;
+    text-align: right;
+    font-family: Consolas, monospace;
+    font-variant-numeric: tabular-nums;
+  }
   .tools { display: flex; gap: 10px; margin-bottom: 14px; }
   .grids {
     display: flex;
@@ -173,6 +185,19 @@
         <button data-mode="1">Sweep</button>
         <button data-mode="2">Rain</button>
         <button data-mode="3">Wave</button>
+        <button data-mode="4">All on</button>
+        <button data-mode="5">Spin</button>
+        <button data-mode="6">Ripple</button>
+        <button data-mode="7">Twinkle</button>
+        <button data-mode="8">Bounce</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>Brightness <span class="hint">— saved on the cube, restored on power-up</span></h2>
+      <div class="brightrow">
+        <input id="bright" type="range" min="1" max="16" step="1" value="16" disabled>
+        <span class="value" id="brightVal">16</span>
       </div>
     </section>
 
@@ -268,6 +293,8 @@ function sendCommand(line) {
 
 function onLine(line) {
   log("< " + line, line.startsWith("ERR") ? "er" : "rx");
+  // Unsolicited notification, not a reply - must not consume a pending command
+  if (line === "SAVED") return;
   const entry = pending.shift();
   if (entry) {
     clearTimeout(entry.timer);
@@ -321,6 +348,12 @@ async function connect() {
   const m = await sendCommand("M?");
   const match = m && m.match(/^M\s+(\d+)/);
   if (match) setActiveMode(parseInt(match[1], 10));
+
+  // Show what the cube actually kept from last time, not the page default
+  const b = await sendCommand("B?");
+  const bMatch = b && b.match(/^B\s+(\d+)/);
+  if (bMatch) setBrightnessUI(parseInt(bMatch[1], 10));
+  brightEl.disabled = false;
 }
 
 async function disconnect() {
@@ -333,6 +366,9 @@ async function disconnect() {
   try { if (p) await p.close(); } catch {}
   setStatus(false, "disconnected");
   setActiveMode(-1);
+  brightEl.disabled = true;
+  brightPending = null;
+  brightInFlight = false;
 }
 
 btnConnect.addEventListener("click", () => (port ? disconnect() : connect()));
@@ -371,6 +407,37 @@ async function pumpFrames() {
   setActiveMode(0); // pushing a frame switches the cube to live mode
   pumpFrames();
 }
+
+// ---------------------------------------------------------------------------
+// Brightness: same coalescing as frames - dragging the slider keeps only the
+// newest value in flight instead of queueing one command per step. The cube
+// stores it in flash a moment after the last change.
+// ---------------------------------------------------------------------------
+const brightEl = document.getElementById("bright");
+const brightValEl = document.getElementById("brightVal");
+let brightPending = null;
+let brightInFlight = false;
+
+function setBrightnessUI(n) {
+  brightEl.value = n;
+  brightValEl.textContent = n;
+}
+
+async function pumpBrightness() {
+  if (brightInFlight || !writer || brightPending === null) return;
+  const v = brightPending;
+  brightPending = null;
+  brightInFlight = true;
+  await sendCommand("B " + v);
+  brightInFlight = false;
+  pumpBrightness();
+}
+
+brightEl.addEventListener("input", () => {
+  brightValEl.textContent = brightEl.value;
+  brightPending = brightEl.value;
+  pumpBrightness();
+});
 
 // ---------------------------------------------------------------------------
 // Mode buttons
@@ -468,6 +535,11 @@ document.addEventListener("pointercancel", () => (painting = false));
 const canvas = document.getElementById("preview");
 const ctx = canvas.getContext("2d");
 
+// Taken from the stylesheet so the canvas can't drift from the rest of the UI
+const css = getComputedStyle(document.documentElement);
+const ACCENT = css.getPropertyValue("--accent").trim() || "#ef4444";
+const GLOW = css.getPropertyValue("--on-glow").trim() || "rgba(239,68,68,0.8)";
+
 function drawPreview() {
   const w = canvas.width, h = canvas.height;
   ctx.clearRect(0, 0, w, h);
@@ -485,9 +557,9 @@ function drawPreview() {
         ctx.beginPath();
         ctx.arc(px, py, on ? 7 : 4.5, 0, Math.PI * 2);
         if (on) {
-          ctx.shadowColor = "rgba(34,211,238,0.8)";
+          ctx.shadowColor = GLOW;
           ctx.shadowBlur = 12;
-          ctx.fillStyle = "#22d3ee";
+          ctx.fillStyle = ACCENT;
         } else {
           ctx.shadowBlur = 0;
           ctx.fillStyle = "#2c323d";

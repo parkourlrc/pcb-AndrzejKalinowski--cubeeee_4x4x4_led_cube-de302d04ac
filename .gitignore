@@ -9,3 +9,7 @@ PCB/cubeeee_PCB/.history
 *-backups/
 _autosave-*
 fp-info-cache
+
+#vs code
+.vscode/
+./firmware/.vscode/
